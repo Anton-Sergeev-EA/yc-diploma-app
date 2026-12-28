@@ -13,7 +13,7 @@ async function check() {
       link.href = 'https://github.com/Anton-Sergeev-EA/yc-diploma-app/commit/' + version;
       link.textContent = 'Открыть коммит ↗';
     }
-    status.textContent = 'Сервис доступен';
+    status.textContent = 'Деплой выполнен · HTTP 200';
     status.className = 'status online';
   } catch {
     status.textContent = 'Сервис недоступен';
