@@ -1,5 +1,8 @@
 name: Build and deploy
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
@@ -15,10 +18,10 @@ jobs:
       - name: Build and test
         run: |
           export IMAGE="$REPO:$GITHUB_SHA"
-          docker build --build-arg REVISION="$GITHUB_SHA" -t "$IMAGE" .
+          docker build --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" --build-arg REVISION="$GITHUB_SHA" -t "$IMAGE" .
           docker compose up -d --wait --wait-timeout 45
           bash smoke.sh http://127.0.0.1:8080 "$GITHUB_SHA"
-      - name: Publish immutable revision
+      - name: Publish revision
         env:
           YC_PUSH_KEY: ${{ secrets.YC_PUSH_KEY }}
         run: |
