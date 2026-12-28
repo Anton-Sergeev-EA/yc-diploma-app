@@ -1,0 +1,47 @@
+name: Build and deploy
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+env:
+  REPO: cr.yandex/${{ vars.REGISTRY_ID }}/orbita
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build and test
+        run: |
+          export IMAGE="$REPO:$GITHUB_SHA"
+          docker build --build-arg REVISION="$GITHUB_SHA" -t "$IMAGE" .
+          docker compose up -d --wait --wait-timeout 45
+          bash smoke.sh http://127.0.0.1:8080 "$GITHUB_SHA"
+      - name: Publish immutable revision
+        env:
+          YC_PUSH_KEY: ${{ secrets.YC_PUSH_KEY }}
+        run: |
+          printf '%s' "$YC_PUSH_KEY" | docker login --username json_key --password-stdin cr.yandex
+          docker push "$REPO:$GITHUB_SHA"
+      - name: Promote main and verify deployment
+        if: github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_IP: ${{ vars.DEPLOY_IP }}
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then echo 'Superseded revision'; exit 0; fi
+          docker tag "$REPO:$GITHUB_SHA" "$REPO:live"
+          docker push "$REPO:live"
+          url="http://$DEPLOY_IP"
+          for i in {1..36}; do
+            if [[ "$(curl -fsS --max-time 4 "$url/version" || true)" == "$GITHUB_SHA" ]]; then
+              bash smoke.sh "$url" "$GITHUB_SHA"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Sign out
+        if: always()
+        run: docker logout cr.yandex
